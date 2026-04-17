@@ -1,21 +1,23 @@
 // ==UserScript==
-// @name         Volumio Remove Track + Album Android version
+// @name         Volumio Remove Track + Album (Android Stable)
 // @namespace    http://tampermonkey.net/
-// @version      2.0
+// @version      3.0
 // @match        http://volumio.local/*
 // @match        http://192.168.1.*/*
+// @match        http://*/*
 // @grant        GM_xmlhttpRequest
 // @connect      192.168.1.54
 // @connect      volumio.local
+// @run-at       document-end
 // ==/UserScript==
-
+// latest android version working buttons but not talking to server
 (function() {
 'use strict';
 
-console.log("🔥 VOLUMIO SCRIPT IS RUNNING");
+console.log("🔥 ANDROID SCRIPT RUNNING");
 
-function waitForBody() {
-    if (!document.body) return setTimeout(waitForBody, 100);
+function init() {
+    if (!document.body) return setTimeout(init, 300);
 
     if (document.getElementById("remove-track-btn")) return;
 
@@ -29,77 +31,131 @@ function waitForBody() {
     trackBtn.textContent = "🎵";
     albumBtn.textContent = "📁";
 
-    // ✅ CLEAN NATIVE TOOLTIP
-    trackBtn.title = "Delete Song";
-    albumBtn.title = "Delete Album";
-
-    // --- STYLE FUNCTION ---
-    function styleBtn(btn, bottom, color) {
+    // --- STYLE ---
+    function styleBtn(btn, bottom, right, color) {
         Object.assign(btn.style, {
             position: "fixed",
             bottom: bottom,
             right: "90px",
-            width: "30px",
-            height: "30px",
+            width: "36px",
+            height: "36px",
             background: color,
             color: "white",
             border: "none",
             borderRadius: "50%",
-            cursor: "pointer",
             zIndex: "9999",
-            fontSize: "16px",
+            fontSize: "18px",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            transition: "all 0.2s ease",
-            boxShadow: "0 3px 8px rgba(0,0,0,0.4)"
+            boxShadow: "0 2px 6px rgba(0,0,0,0.4)",
+            opacity: "0.9"
         });
-
-        btn.onmouseenter = () => {
-            btn.style.transform = "scale(1.15)";
-        };
-
-        btn.onmouseleave = () => {
-            btn.style.transform = "scale(1)";
-        };
     }
 
-    styleBtn(trackBtn, "50px", "#e53935");
-    styleBtn(albumBtn, "90px", "#8e24aa");
+    // 👉 Positioned for thumb reach on Android
+    styleBtn(trackBtn, "90px", "15px", "#e53935");
+    styleBtn(albumBtn, "140px", "15px", "#8e24aa");
 
     document.body.appendChild(trackBtn);
     document.body.appendChild(albumBtn);
 
-    // --- API ---
-    function getState(cb) {
-        GM_xmlhttpRequest({
-            method: "GET",
-            url: "http://volumio.local/api/v1/getstate",
-            onload: res => {
-                try {
-                    const data = JSON.parse(res.responseText);
-                    if (data && data.uri) cb(data.uri);
-                    else alert("No track info");
-                } catch (e) {
-                    console.log("Parse error", e);
-                }
-            }
+    // --- SIMPLE TOOLTIP (fast) ---
+    function toast(msg) {
+        const t = document.createElement("div");
+        t.textContent = msg;
+
+        Object.assign(t.style, {
+            position: "fixed",
+            bottom: "160px",
+            right: "15px",
+            background: "rgba(0,0,0,0.7)",
+            color: "white",
+            padding: "6px 10px",
+            borderRadius: "6px",
+            fontSize: "12px",
+            zIndex: "10000"
         });
+
+        document.body.appendChild(t);
+        setTimeout(() => t.remove(), 1000);
     }
 
+    // --- API ---
+    // --- API (DEBUG VERSION) ---
+	// --- API (DEBUG VERSION) ---
+// --- API (DEBUG VERSION) ---
+function getState(cb) {
+    GM_xmlhttpRequest({
+        method: "GET",
+        url: "http://volumio.local/api/v1/getstate",
+
+        onload: res => {
+            console.log("STATUS:", res.status);
+            console.log("RESPONSE TEXT:", res.responseText);
+
+            try {
+                const data = JSON.parse(res.responseText);
+                console.log("PARSED:", data);
+
+                // 🔥 ALWAYS call cb so UI doesn't die
+                cb(data?.uri || null);
+
+                if (!data?.uri) {
+                    console.log("No URI in response");
+                }
+
+            } catch (e) {
+                console.log("Parse error:", e);
+                cb(null); // 🔥 keep UI alive even on error
+            }
+        },
+
+        onerror: err => {
+            console.log("REQUEST ERROR:", err);
+            cb(null); // 🔥 prevent UI from breaking
+        },
+
+        ontimeout: () => {
+            console.log("REQUEST TIMEOUT");
+            cb(null);
+        }
+    });
+}
+
+        onerror: err => {
+            console.log("REQUEST ERROR:", err);
+        },
+
+        ontimeout: () => {
+            console.log("REQUEST TIMEOUT");
+        }
+    });
+}
+
     function send(path) {
-        GM_xmlhttpRequest({
-            method: "POST",
-            url: "http://192.168.1.54:8080/add_delete",
-            headers: { "Content-Type": "application/json" },
-            data: JSON.stringify({ path }),
-            onload: res => console.log("SENT:", res.responseText),
-            onerror: err => console.log("POST failed", err)
-        });
-    }
+    alert("Sending: " + path);
+
+    fetch("http://192.168.1.54:8080/add_delete", {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify({ path })
+    })
+    .then(res => res.text())
+    .then(data => {
+        alert("SERVER: " + data);
+    })
+    .catch(err => {
+        alert("ERROR: " + err);
+        console.log(err);
+    });
+}
 
     // --- EVENTS ---
     trackBtn.onclick = () => {
+        toast("Delete Song");
         getState(uri => {
             send(uri);
 
@@ -111,6 +167,7 @@ function waitForBody() {
     };
 
     albumBtn.onclick = () => {
+        toast("Delete Album");
         getState(uri => {
             const album = uri.substring(0, uri.lastIndexOf("/"));
             send(album);
@@ -118,6 +175,7 @@ function waitForBody() {
     };
 }
 
-waitForBody();
+// keep it alive (Volumio reloads UI)
+setInterval(init, 2000);
 
 })();
